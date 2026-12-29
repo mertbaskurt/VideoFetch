@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <title>VideoFetch</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <div class="popup">
+    <header class="header">
+      <div class="brand">
+        <span class="logo">⬇</span>
+        <div>
+          <h1>VideoFetch</h1>
+          <div class="status" id="serverStatus">
+            <span class="dot"></span>
+            <span id="statusText">Kontrol ediliyor...</span>
+          </div>
+        </div>
+      </div>
+      <button class="btn-outline" id="btnOpenDashboard" title="Masaüstü panelini aç">Paneli Aç</button>
+    </header>
+
+    <section class="controls">
+      <div class="row">
+        <label>
+          <span>Kalite</span>
+          <select id="qualitySelect">
+            <option value="best">En İyi</option>
+            <option value="2160">4K</option>
+            <option value="1080">1080p</option>
+            <option value="720">720p</option>
+            <option value="480">480p</option>
+            <option value="audio">Sadece Ses</option>
+          </select>
+        </label>
+        <label>
+          <span>Format</span>
+          <select id="containerSelect">
+            <option value="mp4">MP4</option>
+            <option value="mkv">MKV</option>
+            <option value="mp3">MP3</option>
+            <option value="m4a">M4A</option>
+          </select>
+        </label>
+      </div>
+      <div class="toggles">
+        <label class="toggle">
+          <input type="checkbox" id="cookiesCheckbox" />
+          <span>Chrome çerezlerini kullan</span>
+        </label>
+        <label class="toggle">
+          <input type="checkbox" id="floatingCheckbox" checked />
+          <span>Videoda buton göster</span>
+        </label>
+      </div>
+    </section>
+
+    <section class="page-action">
+      <button class="btn-primary full" id="btnDownloadPage">
+        Bu Sayfanın Videosunu İndir (yt-dlp)
+      </button>
+      <button class="btn-outline full hidden" id="btnForcePageUrl" style="margin-top:6px;">
+        Sayfa Linkiyle Dene (yt-dlp)
+      </button>
+      <div class="page-title" id="currentPageTitle"></div>
+    </section>
+
+    <section class="streams-section">
+      <div class="section-top">
+        <h2>Yakalanan Akışlar (<span id="streamCount">0</span>)</h2>
+        <button class="btn-text" id="btnClearStreams">Temizle</button>
+      </div>
+      <div class="stream-list" id="streamList">
+        <div class="empty">Sayfada videoyu oynattığınızda .m3u8, .mpd ve .mp4 akışları burada otomatik listelenir.</div>
+      </div>
+    </section>
+
+    <div class="feedback hidden" id="feedback"></div>
+  </div>
+  <script src="popup.js"></script>
+</body>
+</html>

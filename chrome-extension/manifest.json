@@ -1,0 +1,40 @@
+{
+  "manifest_version": 3,
+  "name": "VideoFetch — IDM Video Yakalayıcı",
+  "version": "2.0.0",
+  "description": "Web sayfalarındaki videoları ve .m3u8 / .mpd / .mp4 akışlarını tek tıkla VideoFetch indirme yöneticisine gönderir.",
+  "permissions": [
+    "webRequest",
+    "tabs",
+    "storage",
+    "activeTab"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "VideoFetch Video Yakalayıcı",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["content.js"],
+      "all_frames": true,
+      "run_at": "document_idle"
+    }
+  ]
+}

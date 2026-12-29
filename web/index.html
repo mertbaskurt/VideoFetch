@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VideoFetch — IDM Tarzı Video İndirme Yöneticisi</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3v12" />
+            <path d="m7 10 5 5 5-5" />
+            <path d="M4 19h16" />
+          </svg>
+        </div>
+        <div>
+          <h1>VideoFetch</h1>
+          <span class="subtitle">IDM Tarzı Çoklu Parçalı Video & Akış Yöneticisi</span>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <div class="engine-badge" id="engineBadge" title="Motor Durumu">
+          <span class="dot"></span>
+          <span id="engineText">Bağlanıyor...</span>
+        </div>
+        <button class="btn btn-ghost" id="btnOpenFolder" title="İndirilenler klasörünü aç">
+          📁 Klasörü Aç
+        </button>
+        <button class="btn btn-ghost" id="btnExtensionModal" title="Chrome eklentisi kurulumu">
+          🧩 Chrome Eklentisi
+        </button>
+        <button class="btn btn-ghost" id="btnSettingsModal" title="Ayarlar">
+          ⚙️ Ayarlar
+        </button>
+      </div>
+    </header>
+
+    <main class="main-content">
+      <!-- Add URL Composer -->
+      <section class="card composer-card">
+        <div class="url-row">
+          <input
+            type="url"
+            id="urlInput"
+            class="url-input"
+            placeholder="Video, YouTube, X, Instagram, Vimeo veya doğrudan .m3u8 / .mp4 bağlantısını yapıştırın..."
+            autocomplete="off"
+          />
+          <button class="btn btn-secondary" id="btnProbe">Analiz Et</button>
+          <button class="btn btn-primary" id="btnDownload">Hemen İndir</button>
+        </div>
+
+        <div class="options-row">
+          <label class="field">
+            <span>Kalite</span>
+            <select id="qualitySelect">
+              <option value="best">En İyi Kalite</option>
+              <option value="2160">4K (2160p)</option>
+              <option value="1440">2K (1440p)</option>
+              <option value="1080">Full HD (1080p)</option>
+              <option value="720">HD (720p)</option>
+              <option value="480">480p</option>
+              <option value="360">360p</option>
+              <option value="audio">Sadece Ses</option>
+            </select>
+          </label>
+
+          <label class="field">
+            <span>Format</span>
+            <select id="containerSelect">
+              <option value="mp4">MP4 (Uyumlu)</option>
+              <option value="mkv">MKV</option>
+              <option value="mp3">MP3 (Ses)</option>
+              <option value="m4a">M4A (Ses)</option>
+            </select>
+          </label>
+
+          <label class="field">
+            <span>Tarayıcı Çerezi</span>
+            <select id="cookiesSelect" title="Üyelik veya bot doğrulaması isteyen siteler için">
+              <option value="none">Kullanma</option>
+              <option value="chrome">Google Chrome</option>
+              <option value="edge">Microsoft Edge</option>
+              <option value="brave">Brave</option>
+              <option value="opera">Opera</option>
+              <option value="safari">Safari (macOS)</option>
+              <option value="firefox">Firefox</option>
+            </select>
+          </label>
+
+          <label class="field">
+            <span>Altyazı</span>
+            <select id="subtitlesSelect">
+              <option value="none">İndirme</option>
+              <option value="tr">Türkçe</option>
+              <option value="en">İngilizce</option>
+              <option value="all">Tüm Diller</option>
+            </select>
+          </label>
+
+          <button class="btn btn-link" id="btnToggleAdvanced" type="button">Gelişmiş ▾</button>
+        </div>
+
+        <div class="advanced-row hidden" id="advancedRow">
+          <label class="field field-wide">
+            <span>Referer (Kaynak Sayfa — Opsiyonel)</span>
+            <input type="url" id="refererInput" placeholder="https://ornek.com/video-sayfasi" />
+          </label>
+          <label class="field">
+            <span>Tercih Edilen Ses Dili</span>
+            <input type="text" id="audioLangInput" placeholder="Örn: tr, Turkish, en" />
+          </label>
+          <label class="checkbox-field">
+            <input type="checkbox" id="playlistCheckbox" />
+            <span>Oynatma listesinin tamamını indir</span>
+          </label>
+        </div>
+
+        <!-- Probe Result Preview -->
+        <div class="probe-card hidden" id="probeCard">
+          <div class="probe-thumb-wrap">
+            <img id="probeThumb" alt="Video önizlemesi" />
+          </div>
+          <div class="probe-info">
+            <div class="probe-header">
+              <h3 id="probeTitle">Video Başlığı</h3>
+              <button class="btn-icon" id="btnCloseProbe" title="Kapat">✕</button>
+            </div>
+            <div class="probe-meta" id="probeMeta"></div>
+            <div class="probe-chips" id="probeHeights"></div>
+            <div class="probe-actions">
+              <select id="probeAudioSelect" class="hidden"></select>
+              <button class="btn btn-primary" id="btnProbeDownload">Seçili Kalitede İndir</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Workspace Grid: Downloads Queue + Chrome Detected Streams -->
+      <div class="workspace-grid">
+        <section class="card queue-card">
+          <div class="section-header">
+            <div class="tabs" id="filterTabs">
+              <button class="tab active" data-filter="all">Tümü <span class="count" id="countAll">0</span></button>
+              <button class="tab" data-filter="active">Aktif <span class="count" id="countActive">0</span></button>
+              <button class="tab" data-filter="paused">Duraklatıldı <span class="count" id="countPaused">0</span></button>
+              <button class="tab" data-filter="completed">Tamamlandı <span class="count" id="countCompleted">0</span></button>
+              <button class="tab" data-filter="failed">Hatalı <span class="count" id="countFailed">0</span></button>
+            </div>
+            <button class="btn btn-ghost btn-sm" id="btnClearCompleted">Tamamlananları Temizle</button>
+          </div>
+
+          <div class="download-list" id="downloadList">
+            <div class="empty-state">
+              <div class="empty-icon">⬇️</div>
+              <p>Henüz indirme yok</p>
+              <span>Yukarıya bir video bağlantısı yapıştırın veya Chrome eklentisinden tek tıkla gönderin.</span>
+            </div>
+          </div>
+        </section>
+
+        <aside class="card detected-card">
+          <div class="section-header">
+            <div>
+              <h2>Yakalanan Akışlar</h2>
+              <span class="mini-sub">Chrome eklentisinden canlı akış</span>
+            </div>
+            <button class="btn btn-ghost btn-sm" id="btnClearDetected">Temizle</button>
+          </div>
+          <div class="detected-list" id="detectedList">
+            <div class="empty-state compact">
+              <p>Henüz yakalanan akış yok</p>
+              <span>Chrome'da video içeren bir sayfa açtığınızda .m3u8, .mpd ve .mp4 akışları burada otomatik listelenir.</span>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </main>
+  </div>
+
+  <!-- Settings Modal -->
+  <div class="modal-backdrop hidden" id="settingsModal">
+    <div class="modal">
+      <div class="modal-header">
+        <h2>Ayarlar</h2>
+        <button class="btn-icon" data-close-modal="settingsModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <label class="field">
+          <span>İndirme Klasörü</span>
+          <input type="text" id="setOutputDir" />
+        </label>
+        <div class="modal-grid">
+          <label class="field">
+            <span>Varsayılan Kalite</span>
+            <select id="setQuality">
+              <option value="best">En İyi</option>
+              <option value="2160">4K (2160p)</option>
+              <option value="1080">1080p</option>
+              <option value="720">720p</option>
+              <option value="480">480p</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Varsayılan Format</span>
+            <select id="setContainer">
+              <option value="mp4">MP4</option>
+              <option value="mkv">MKV</option>
+              <option value="mp3">MP3</option>
+              <option value="m4a">M4A</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Varsayılan Tarayıcı Çerezi</span>
+            <select id="setCookies">
+              <option value="none">Kullanma</option>
+              <option value="chrome">Google Chrome</option>
+              <option value="edge">Microsoft Edge</option>
+              <option value="brave">Brave</option>
+              <option value="opera">Opera</option>
+              <option value="safari">Safari (macOS)</option>
+              <option value="firefox">Firefox</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Eş Zamanlı İndirme (1–6)</span>
+            <input type="number" id="setMaxConcurrent" min="1" max="6" />
+          </label>
+          <label class="field">
+            <span>İndirme Başına Paralel Parça (1–16)</span>
+            <input type="number" id="setFragments" min="1" max="16" />
+          </label>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-ghost" data-close-modal="settingsModal">İptal</button>
+        <button class="btn btn-primary" id="btnSaveSettings">Kaydet</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Chrome Extension Modal -->
+  <div class="modal-backdrop hidden" id="extensionModal">
+    <div class="modal">
+      <div class="modal-header">
+        <h2>Google Chrome Eklentisi Kurulumu</h2>
+        <button class="btn-icon" data-close-modal="extensionModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="modal-desc">
+          IDM gibi ziyaret ettiğiniz sitelerdeki videoları (.m3u8, .mpd, .mp4, .webm) ve oynatıcı sayfalarını tek tıkla yakalamak için eklentiyi 1 dakikada yükleyin:
+        </p>
+        <ol class="steps-list">
+          <li>Google Chrome'da adres çubuğuna <code>chrome://extensions</code> yazıp Enter'a basın.</li>
+          <li>Sağ üst köşedeki <strong>Geliştirici modu (Developer mode)</strong> anahtarını açın.</li>
+          <li>Sol üstteki <strong>Paketi açılmış öğe yükle (Load unpacked)</strong> butonuna tıklayın.</li>
+          <li>Aşağıdaki klasörü seçin:
+            <div class="code-box" id="extPathBox">Yükleniyor...</div>
+          </li>
+        </ol>
+        <p class="modal-note">
+          Not: DRM korumalı platformlardaki (Netflix, Disney+, Amazon Prime vb.) şifreli içerikler indirilemez; korumasız tüm web videoları ve akışları desteklenir.
+        </p>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" id="btnOpenExtFolder">Eklenti Klasörünü Aç</button>
+        <button class="btn btn-primary" data-close-modal="extensionModal">Tamam</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast-container" id="toastContainer"></div>
+  <script src="/app.js"></script>
+</body>
+</html>
