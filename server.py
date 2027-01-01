@@ -262,11 +262,19 @@ def sanitize_filename_stem(name: str) -> str:
     return cleaned[:110]
 
 
+GENERIC_TITLES = {"master", "playlist", "index", "video", "stream", "play", "hls", "nl", "embed", "player", "chunklist"}
+
+
 def is_raw_stream_url(url: str) -> bool:
     path = urlsplit(url).path.lower()
     return bool(
-        re.search(r"(\.m3u8?|\.mpd|/(master|playlist|index)\.(txt|m3u8?))$", path)
+        re.search(r"(\.m3u8?|\.mpd|\.php|/(master|playlist|index)\.(txt|m3u8?))$", path)
     )
+
+
+def is_generic_title(title: str | None) -> bool:
+    t = (title or "").strip().lower()
+    return not t or len(t) <= 3 or t in GENERIC_TITLES
 
 
 def verify_downloaded_media(filepath: str | None, is_audio_only: bool) -> tuple[bool, str | None, str | None]:
@@ -577,10 +585,12 @@ class DownloadManager:
         output_dir.mkdir(parents=True, exist_ok=True)
 
         out_template = "%(title).140B [%(id)s].%(ext)s"
-        if is_raw_stream_url(job["url"]) and job.get("title"):
-            safe_stem = sanitize_filename_stem(job["title"])
-            if safe_stem and safe_stem.lower() not in ("master", "playlist", "index", "video"):
+        if is_raw_stream_url(job["url"]):
+            safe_stem = sanitize_filename_stem(job.get("title") or "")
+            if safe_stem and not is_generic_title(safe_stem):
                 out_template = f"{safe_stem} [{job['id'][:6]}].%(ext)s"
+            else:
+                out_template = f"%(title).120B [{job['id'][:6]}].%(ext)s"
 
         cmd = [
             ytdlp_bin,
@@ -792,7 +802,7 @@ class DownloadManager:
                                     if (
                                         p_title
                                         and p_title not in ("NA", "None")
-                                        and p_title.lower() not in ("master", "playlist", "index")
+                                        and not is_generic_title(p_title)
                                     ):
                                         job["title"] = p_title[:180]
                                     job["updated_at"] = time.time()
@@ -803,7 +813,7 @@ class DownloadManager:
                         if (
                             len(parts) >= 2
                             and parts[1] not in ("", "NA", "None")
-                            and parts[1].lower() not in ("master", "playlist", "index")
+                            and not is_generic_title(parts[1])
                         ):
                             with self._lock:
                                 job = self._jobs.get(job_id)
