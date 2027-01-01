@@ -208,6 +208,7 @@
           </div>
 
           ${job.error ? `<div class="dl-error">${escapeHtml(job.error)}</div>` : ""}
+          ${job.warning ? `<div class="dl-warning">⚠️ ${escapeHtml(job.warning)}</div>` : ""}
         </article>
       `;
     }).join("");

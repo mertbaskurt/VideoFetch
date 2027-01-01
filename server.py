@@ -21,7 +21,7 @@ from typing import Any
 from urllib.parse import unquote, urlsplit
 
 APP_NAME = "VideoFetch"
-APP_VERSION = "2.0.0"
+APP_VERSION = "2.1.0"
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = int(os.environ.get("VIDEOFETCH_PORT", "17890"))
 
@@ -269,6 +269,64 @@ def is_raw_stream_url(url: str) -> bool:
     )
 
 
+def verify_downloaded_media(filepath: str | None, is_audio_only: bool) -> tuple[bool, str | None, str | None]:
+    """Return (is_valid, fatal_error, non_fatal_warning) using ffprobe."""
+    if not filepath or not os.path.isfile(filepath):
+        return (True, None, None)
+    ffprobe_bin = find_binary("ffprobe")
+    if not ffprobe_bin:
+        return (True, None, None)
+    try:
+        proc = subprocess.run(
+            [
+                ffprobe_bin,
+                "-v", "error",
+                "-show_format",
+                "-show_streams",
+                "-of", "json",
+                filepath,
+            ],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=15,
+            env=build_env(),
+            **subprocess_hidden_kwargs(),
+        )
+        if proc.returncode != 0 or not proc.stdout.strip():
+            return (False, "İndirilen dosya bozuk görünüyor (ffprobe okuyamadı).", None)
+        info = json.loads(proc.stdout)
+        streams = info.get("streams") or []
+        fmt = info.get("format") or {}
+        if not streams:
+            return (False, "İndirilen dosyada geçerli medya akışı bulunamadı.", None)
+        has_video = any(s.get("codec_type") == "video" for s in streams)
+        has_audio = any(s.get("codec_type") == "audio" for s in streams)
+        duration = float(fmt.get("duration") or 0)
+        bitrate_kbps = float(fmt.get("bit_rate") or 0) / 1000.0
+
+        if is_audio_only:
+            if not has_audio:
+                return (False, "Ses dosyasında ses akışı bulunamadı.", None)
+            return (True, None, None)
+
+        if not has_video:
+            return (False, "İndirilen dosyada görüntü akışı yok (yalnızca ses inmiş).", None)
+        if duration > 180 and 0 < bitrate_kbps < 80:
+            return (
+                False,
+                f"Dosya eksik inmiş görünüyor (bit hızı yalnızca {bitrate_kbps:.0f} kbps — akış süresi dolmuş veya parçalar atlanmış olabilir).",
+                None,
+            )
+        warning = None
+        if not has_audio and duration > 60:
+            warning = "Uyarı: İndirilen videoda ses kanalı tespit edilemedi."
+        return (True, None, warning)
+    except Exception:
+        return (True, None, None)
+
+
 def classify_error(raw_lines: list[str]) -> str:
     joined = "\n".join(raw_lines)
     low = joined.lower()
@@ -476,6 +534,7 @@ class DownloadManager:
                 "filepath": None,
                 "filename": None,
                 "error": None,
+                "warning": None,
                 "created_at": time.time(),
                 "updated_at": time.time(),
             }
@@ -533,6 +592,8 @@ class DownloadManager:
             "--retries", "10",
             "--fragment-retries", "10",
             "--file-access-retries", "10",
+            "--retry-sleep", "fragment:exp=1:12",
+            "--retry-sleep", "http:exp=1:10",
             "--socket-timeout", "25",
             "--concurrent-fragments", str(max(1, min(16, int(job.get("concurrent_fragments", 4))))),
             "--windows-filenames",
@@ -638,6 +699,8 @@ class DownloadManager:
             cmd.extend(["--add-header", f"Accept-Language:{headers['accept-language']}"])
 
         cmd.extend(["--", job["url"]])
+        if IS_MAC and shutil.which("caffeinate"):
+            return ["caffeinate", "-i", *cmd]
         return cmd
 
     def _run_job(self, job_id: str) -> None:
@@ -666,6 +729,8 @@ class DownloadManager:
             cmd = self._build_ytdlp_command(job_snapshot, ytdlp_bin, ffmpeg_bin)
             log_lines: deque[str] = deque(maxlen=50)
             proc: subprocess.Popen[str] | None = None
+            skipped_fragments = 0
+            aborted_for_skips = False
 
             try:
                 popen_kwargs: dict[str, Any] = {
@@ -760,6 +825,14 @@ class DownloadManager:
 
                     log_lines.append(line)
 
+                    low_line = line.lower()
+                    if "skipping fragment" in low_line or "fragment not found" in low_line:
+                        skipped_fragments += 1
+                        if skipped_fragments >= 15:
+                            aborted_for_skips = True
+                            self._terminate_proc(proc)
+                            break
+
                     if "[Merger]" in line or "[ExtractAudio]" in line or "[VideoRemuxer]" in line:
                         with self._lock:
                             job = self._jobs.get(job_id)
@@ -788,12 +861,15 @@ class DownloadManager:
 
                 ret = proc.wait()
                 joined_err = "\n".join(log_lines)
-                should_retry_sequential = (
+                cur_cf = int(job_snapshot.get("concurrent_fragments", 1))
+                should_step_down = (
                     ret != 0
-                    and attempt == 1
-                    and int(job_snapshot.get("concurrent_fragments", 1)) > 1
+                    and not aborted_for_skips
+                    and attempt < 3
+                    and cur_cf > 1
                     and ("part-Frag" in joined_err or "No such file or directory" in joined_err)
                 )
+                next_cf = 2 if cur_cf > 2 else 1
 
                 with self._lock:
                     self._procs.pop(job_id, None)
@@ -808,27 +884,50 @@ class DownloadManager:
                         self._save_history()
                         self._cv.notify_all()
                         return
-                    if should_retry_sequential:
-                        job["concurrent_fragments"] = 1
+                    if should_step_down:
+                        job["concurrent_fragments"] = next_cf
                         job["status"] = "downloading"
-                        job["phase"] = "Güvenli modda devam ediliyor..."
+                        job["phase"] = f"Güvenli hızda devam ediliyor ({next_cf} parça)..."
                         job["error"] = None
                         job["updated_at"] = time.time()
                         continue
-                    if ret == 0:
-                        job["status"] = "completed"
-                        job["phase"] = "Tamamlandı"
-                        job["progress"] = 100.0
+                    if aborted_for_skips:
+                        job["status"] = "failed"
+                        job["phase"] = "Başarısız"
                         job["speed"] = None
-                        job["eta"] = 0
-                        job["error"] = None
-                        if job.get("filepath") and os.path.isfile(job["filepath"]):
-                            try:
-                                size = os.path.getsize(job["filepath"])
-                                job["downloaded_bytes"] = size
-                                job["total_bytes"] = size
-                            except OSError:
-                                pass
+                        job["eta"] = None
+                        job["error"] = (
+                            f"{skipped_fragments} HLS parçası indirilemedi (akış süresi dolmuş veya sunucu bağlantıyı kesmiş olabilir). "
+                            "Sayfayı yenileyip taze akış yakalayarak tekrar deneyin."
+                        )
+                        job["updated_at"] = time.time()
+                    elif ret == 0:
+                        is_audio_only = job.get("quality") == "audio" or job.get("container") in ("mp3", "m4a")
+                        ok_media, media_err, media_warn = verify_downloaded_media(job.get("filepath"), is_audio_only)
+                        if not ok_media:
+                            job["status"] = "failed"
+                            job["phase"] = "Eksik / Bozuk"
+                            job["speed"] = None
+                            job["eta"] = None
+                            job["error"] = media_err
+                            job["warning"] = None
+                        else:
+                            job["status"] = "completed"
+                            job["phase"] = "Tamamlandı"
+                            job["progress"] = 100.0
+                            job["speed"] = None
+                            job["eta"] = 0
+                            job["error"] = None
+                            if skipped_fragments > 0 and not media_warn:
+                                media_warn = f"Uyarı: İndirme sırasında {skipped_fragments} parça atlandı."
+                            job["warning"] = media_warn
+                            if job.get("filepath") and os.path.isfile(job["filepath"]):
+                                try:
+                                    size = os.path.getsize(job["filepath"])
+                                    job["downloaded_bytes"] = size
+                                    job["total_bytes"] = size
+                                except OSError:
+                                    pass
                         job["updated_at"] = time.time()
                     else:
                         job["status"] = "failed"

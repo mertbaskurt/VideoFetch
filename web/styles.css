@@ -584,6 +584,15 @@ select:focus {
   font-size: 12.5px;
 }
 
+.dl-warning {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--amber-soft);
+  color: #fde68a;
+  font-size: 12.5px;
+}
+
 /* Detected Streams */
 .detected-list {
   display: flex;
